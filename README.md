@@ -1,0 +1,48 @@
+# Steady Taxes (Cities: Skylines)
+
+Source code of **Steady Taxes**, a Cities: Skylines mod by NerdTV4K.
+
+> The code is published so you can see exactly what the mod does. See [LICENSE](LICENSE) – reading, building for yourself and reporting bugs is welcome; re-uploading the mod or reusing the code requires permission.
+
+## What it does
+
+Every tax in the game is multiplied by a hidden value, `EconomyManager.m_taxMultiplier` (10000 = 100%). Once a week the game moves it by 1% towards a target that gets smaller with the city's money (`1 / (1 + cash / 10 million)`), population (`1 / (1 + population / 1 million)`) and profit. In a rich city it ends up at 1%.
+
+The mod keeps this value constant: 100% by default, which is what a new city starts with, or any level from 10% to 200% set with the slider in the options.
+
+- **Tax level** (`Pilnowanie` in `Mod.cs`) – every 64 simulation frames, on the simulation thread, the value is set back if the game changed it. Does nothing in the editors.
+- **Options** (`Ustawienia` in `Mod.cs`) – stored in the game's own settings file `NerdTVStalePodatki.cgs`.
+- **Languages** (`Tlumaczenia.cs`) – all 9 game languages, picked from the game's language setting.
+
+Tax rates, fees and expenses are not touched. No Harmony, no patches. On an error the mod stops and logs it as `[Podatki]` in `output_log.txt`.
+
+## Repository layout
+
+| Folder | Contents |
+|---|---|
+| `mod/` | The mod itself |
+| `shared/` | Code shared by all NerdTV mods (welcome window, options style) |
+
+Comments and identifiers are mostly in Polish.
+
+## Building
+
+Requirements: .NET SDK (6 or newer) and Cities: Skylines.
+
+```
+dotnet build mod -c Release -p:SteamLibrary="D:\SteamLibrary\steamapps"
+```
+
+`SteamLibrary` defaults to `C:\Program Files (x86)\Steam\steamapps` (see `Directory.Build.props`). The built `StalePodatki.dll` goes to `wydanie/`: copy it into a folder in `%LOCALAPPDATA%\Colossal Order\Cities_Skylines\Addons\Mods\` to test locally (disable the Workshop version first).
+
+## Reporting bugs
+
+Open an issue here, comment on the Workshop page or write on [Discord](https://discord.gg/WgwxpsVKrb). Please include what happened, your list of enabled mods and `output_log.txt` from `Cities_Data`.
+
+## Support
+
+The mod is and will stay completely free. If you like it and want to support further development:
+
+[![Buy Me a Coffee](assets/bmc_srodek.png)](https://buymeacoffee.com/NerdTV) (card, Apple/Google Pay)
+
+[![Donate via Tipply](assets/tipply_en_c.png)](https://tipply.pl/@NerdowniaTV) (BLIK, Polish bank transfer)

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using ColossalFramework.UI;
 using UnityEngine;
 
@@ -9,7 +8,7 @@ namespace StalePodatki
     // Stawki na poziom gra ma od zawsze (EconomyManager.m_taxRates) i sama zapisuje je w mieście – mod niczego nie dopisuje do zapisu.
     internal static class Okienko
     {
-        sealed class Poziom { internal UISlider suwak; internal UILabel procent; internal int stawka = -1; }
+        sealed class Poziom { internal UISlider suwak; internal UILabel procent; internal int stawka = -1; internal bool czesc; internal string dopisek = ""; }
         sealed class Karta
         {
             internal ItemClass.Service usluga; internal ItemClass.SubService rodzaj; internal int strefa;
@@ -17,8 +16,8 @@ namespace StalePodatki
         }
 
         const float KartaW = 528f, KartaH = 168f;
-        static readonly Color32 Dobrze = new Color32(206, 248, 0, 255), ZaDuzo = new Color32(255, 96, 64, 255), Jasny = new Color32(235, 240, 245, 255), Opis = new Color32(190, 200, 210, 255);
-        static EconomyPanel panel; static Karta[] karty; static bool cicho, blad, otwarte;
+        static readonly Color32 Dobrze = new Color32(206, 248, 0, 255), ZaDuzo = new Color32(255, 96, 64, 255), Czesc = new Color32(255, 178, 40, 255), Jasny = new Color32(235, 240, 245, 255), Opis = new Color32(190, 200, 210, 255);
+        static EconomyPanel panel; static Karta[] karty; static UILabel dol; static bool cicho, blad, otwarte, dolCzesc;
 
         // Wątek okna gry, co klatkę; poza otwartą zakładką „Podatki” to jedno porównanie.
         internal static void Odswiez()
@@ -30,46 +29,71 @@ namespace StalePodatki
                 if (!panel.isTaxesOpen) { otwarte = false; return; }
                 if (karty == null) Zbuduj();
                 if (!otwarte) { otwarte = true; SprawdzMiasto(); foreach (var k in karty) foreach (var p in k.poziomy) p.stawka = -1; }
-                foreach (var k in karty) Pokaz(k);
+                bool czesc = false;
+                foreach (var k in karty) { Pokaz(k); foreach (var p in k.poziomy) czesc |= p.czesc; }
+                if (czesc != dolCzesc) { dolCzesc = czesc; OpisNaDole(); }
             }
             catch (Exception e) { blad = true; Debug.LogError("[Podatki] okienko podatków: " + e); }
         }
 
-        // Najwyższa stawka, przy której budynek jeszcze się nie skarży (progi z SimulationStepActive klas *BuildingAI).
-        internal static int BezSkarg(int strefa, ItemClass.SubService rodzaj, int poziom)
+        // Najwyższa stawka, przy której zwykłe budynki w mieście jeszcze się nie skarżą (progi z SimulationStepActive klas *BuildingAI).
+        static int BezSkarg(Karta k, int poziom, int dzielnica)
         {
-            int wysokie = rodzaj == ItemClass.SubService.ResidentialHigh && !blokiEko || rodzaj == ItemClass.SubService.CommercialHigh ? 1 : 0;
-            return 14 + wysokie - Przepisy(strefa, rodzaj) - (strefa == 0 ? (int)Citizen.GetWealthLevel((ItemClass.Level)poziom) : poziom);
+            int wysokie = k.rodzaj == ItemClass.SubService.ResidentialHigh || k.rodzaj == ItemClass.SubService.CommercialHigh ? 1 : 0;
+            return 14 + wysokie - Przepis(k, dzielnica) - (k.strefa == 0 ? (int)Citizen.GetWealthLevel((ItemClass.Level)poziom) : poziom);
         }
 
-        // Ekologiczne i zwarte bloki skarżą się o 1% wcześniej niż zwykłe, a przepisy „podnieś/obniż podatki” dodają lub odejmują 2% w dzielnicy albo w całym mieście. Sprawdzane przy otwarciu okienka.
-        static bool blokiEko; static readonly List<DistrictPolicies.Taxation> przepisy = new List<DistrictPolicies.Taxation>();
-        // Ile najwięcej przepisy doliczają do tej strefy w którejkolwiek dzielnicy: 2, 0 albo −2 (gdy obniżka obowiązuje wszędzie).
-        static int Przepisy(int strefa, ItemClass.SubService rodzaj)
+        // Przepisy „podnieś/obniż podatki” w dzielnicy: +2, 0 albo −2. Dzielnica 0 = reszta miasta; przepis dla całego miasta gra wpisuje do wszystkich.
+        static int Przepis(Karta k, int dzielnica)
         {
             DistrictPolicies.Taxation wiecej, mniej;
-            if (rodzaj == ItemClass.SubService.ResidentialLow) { wiecej = DistrictPolicies.Taxation.TaxRaiseResLow; mniej = DistrictPolicies.Taxation.TaxLowerResLow; }
-            else if (rodzaj == ItemClass.SubService.ResidentialHigh) { wiecej = DistrictPolicies.Taxation.TaxRaiseResHigh; mniej = DistrictPolicies.Taxation.TaxLowerResHigh; }
-            else if (rodzaj == ItemClass.SubService.CommercialLow) { wiecej = DistrictPolicies.Taxation.TaxRaiseComLow; mniej = DistrictPolicies.Taxation.TaxLowerComLow; }
-            else if (rodzaj == ItemClass.SubService.CommercialHigh) { wiecej = DistrictPolicies.Taxation.TaxRaiseComHigh; mniej = DistrictPolicies.Taxation.TaxLowerComHigh; }
-            else if (strefa == 3) { wiecej = DistrictPolicies.Taxation.TaxRaiseOffice; mniej = DistrictPolicies.Taxation.TaxLowerOffice; }
+            if (k.rodzaj == ItemClass.SubService.ResidentialLow) { wiecej = DistrictPolicies.Taxation.TaxRaiseResLow; mniej = DistrictPolicies.Taxation.TaxLowerResLow; }
+            else if (k.rodzaj == ItemClass.SubService.ResidentialHigh) { wiecej = DistrictPolicies.Taxation.TaxRaiseResHigh; mniej = DistrictPolicies.Taxation.TaxLowerResHigh; }
+            else if (k.rodzaj == ItemClass.SubService.CommercialLow) { wiecej = DistrictPolicies.Taxation.TaxRaiseComLow; mniej = DistrictPolicies.Taxation.TaxLowerComLow; }
+            else if (k.rodzaj == ItemClass.SubService.CommercialHigh) { wiecej = DistrictPolicies.Taxation.TaxRaiseComHigh; mniej = DistrictPolicies.Taxation.TaxLowerComHigh; }
+            else if (k.strefa == 3) { wiecej = DistrictPolicies.Taxation.TaxRaiseOffice; mniej = DistrictPolicies.Taxation.TaxLowerOffice; }
             else return 0;   // przemysł: gra nie ma takich przepisów
-            int naj = przepisy.Count == 0 ? 0 : -2;
-            foreach (var p in przepisy) naj = Mathf.Max(naj, ((p & wiecej) != 0 ? 2 : 0) - ((p & mniej) != 0 ? 2 : 0));
-            return naj;
+            var p = ColossalFramework.Singleton<DistrictManager>.instance.m_districts.m_buffer[dzielnica].m_taxationPolicies;
+            return ((p & wiecej) != 0 ? 2 : 0) - ((p & mniej) != 0 ? 2 : 0);
         }
 
+        // Ekologiczne i zwarte bloki nie mają premii +1 zwykłych bloków. Dzielnice, w których stoją, sprawdzane przy otwarciu okienka.
+        static bool[] ekoBloki = new bool[0];
         static void SprawdzMiasto()
         {
-            blokiEko = false; przepisy.Clear();
+            var dm = ColossalFramework.Singleton<DistrictManager>.instance;
+            ekoBloki = new bool[dm.m_districts.m_buffer.Length];
             foreach (var b in ColossalFramework.Singleton<BuildingManager>.instance.m_buildings.m_buffer)
             {
                 if ((b.m_flags & Building.Flags.Created) == 0 || b.Info == null) continue;
                 var s = b.Info.m_class.m_subService;
-                if (s == ItemClass.SubService.ResidentialHighEco || s == ItemClass.SubService.ResidentialWallToWall) { blokiEko = true; break; }
+                if (s == ItemClass.SubService.ResidentialHighEco || s == ItemClass.SubService.ResidentialWallToWall) ekoBloki[dm.GetDistrict(b.m_position)] = true;
             }
-            foreach (var d in ColossalFramework.Singleton<DistrictManager>.instance.m_districts.m_buffer)
-                if ((d.m_flags & District.Flags.Created) != 0 && !przepisy.Contains(d.m_taxationPolicies)) przepisy.Add(d.m_taxationPolicies);
+        }
+
+        // Czerwona: za wysoki w mieście. Pomarańczowa: tylko w dzielnicy z przepisem albo tylko dla bloków, które skarżą się wcześniej.
+        static void Ocen(Karta k, Poziom p, int poziom)
+        {
+            int prog = BezSkarg(k, poziom, 0);
+            string powod = null;
+            if (p.stawka <= prog)
+            {
+                var dm = ColossalFramework.Singleton<DistrictManager>.instance;
+                string nazwy = null; int ile = 0; bool eko = false;
+                for (int d = 0; d < ekoBloki.Length; d++)
+                {
+                    if ((dm.m_districts.m_buffer[d].m_flags & District.Flags.Created) == 0) continue;
+                    int tu = BezSkarg(k, poziom, d), ekoTu = k.rodzaj == ItemClass.SubService.ResidentialHigh && ekoBloki[d] ? 1 : 0;
+                    if (p.stawka <= tu - ekoTu) continue;
+                    if (tu >= prog) eko = true;
+                    else if (++ile <= 3) nazwy = (nazwy == null ? "" : nazwy + ", ") + dm.GetDistrictName(d);
+                }
+                if (nazwy != null) powod = string.Format(Mod.T("Za wysoki w dzielnicy z przepisem podnoszącym podatki o 2%: {0}", "Too high in a district with the policy that raises taxes by 2%: {0}"), nazwy + (ile > 3 ? ", …" : ""));
+                if (eko) powod = (powod == null ? "" : powod + "\n") + Mod.T("Za wysoki dla bloków ekologicznych i zwartej zabudowy. Skarżą się o 1% wcześniej niż zwykłe bloki.", "Too high for self-sufficient and wall-to-wall buildings. They complain 1% earlier than normal high-density homes.");
+            }
+            p.czesc = powod != null;
+            p.procent.textColor = p.stawka > prog ? ZaDuzo : p.czesc ? Czesc : Dobrze;
+            p.suwak.tooltip = p.procent.tooltip = (powod == null ? "" : powod + "\n") + string.Format(Mod.T("Od {0}% budynki tego poziomu skarżą się na podatki", "From {0}% buildings of this level complain about taxes"), prog + 1) + p.dopisek;
         }
 
         static void Pokaz(Karta k)
@@ -84,7 +108,7 @@ namespace StalePodatki
                 p.stawka = s;
                 cicho = true; p.suwak.value = s; cicho = false;
                 p.procent.text = s.ToString();
-                p.procent.textColor = s > BezSkarg(k.strefa, k.rodzaj, i) ? ZaDuzo : Dobrze;
+                Ocen(k, p, i);
             }
             string n = min == max ? min.ToString() : min + "–" + max;
             if (n != k.napis) { k.napis = n; k.procent.text = n; }
@@ -102,10 +126,16 @@ namespace StalePodatki
             float lewo = (pole.width - 2f * KartaW - 18f) / 2f;
             var nowe = new Karta[6];
             for (int i = 0; i < 6; i++) nowe[i] = Przebuduj(karty_[i], lewo);
-            var opis = Napis(pole, .72f, Opis, Mod.T("Suwak pod zdjęciem ustawia wszystkie poziomy naraz. Czerwona liczba: podatek za wysoki, budynki będą się skarżyć.",
-                                                     "The slider under the picture sets all levels at once. Red number: the tax is too high and buildings will complain."));
-            opis.relativePosition = new Vector3((pole.width - opis.width) / 2f, 534f);
+            dol = Napis(pole, .72f, Opis, ""); dolCzesc = false; OpisNaDole();
             karty = nowe;
+        }
+
+        static void OpisNaDole()
+        {
+            dol.text = dolCzesc ? Mod.T("Pomarańczowa liczba: podatek za wysoki tylko dla części budynków. Najedź na nią myszą, a zobaczysz dlaczego.", "Orange number: the tax is too high for some buildings only. Point at it with the mouse to see why.")
+                : Mod.T("Suwak pod zdjęciem ustawia wszystkie poziomy naraz. Czerwona liczba: podatek za wysoki, budynki będą się skarżyć.", "The slider under the picture sets all levels at once. Red number: the tax is too high and buildings will complain.");
+            dol.textColor = dolCzesc ? Czesc : Opis;
+            dol.relativePosition = new Vector3((dol.parent.width - dol.width) / 2f, 534f);
         }
 
         static Karta Przebuduj(TaxesItem item, float lewo)
@@ -154,14 +184,13 @@ namespace StalePodatki
                 l.relativePosition = new Vector3(218f, y - l.height / 2f + 1f);
                 Ustaw(p.suwak, 368f, y - 9f, 112f, 18f);
                 Ustaw(p.procent, 484f, y - 7.5f, 36f, 15f);
-                string podp = string.Format(Mod.T("Od {0}% budynki tego poziomu skarżą się na podatki", "From {0}% buildings of this level complain about taxes"), BezSkarg(k.strefa, k.rodzaj, i) + 1);
-                p.suwak.tooltip = podp; p.procent.tooltip = podp;
+                p.procent.isInteractive = true;
                 p.suwak.scrollWheelAmount = 1f;
                 int poziom = i;
                 if (i == 0 && specjalne)
                 {
                     Napis(c, .64f, new Color32(228, 236, 240, 255), Mod.T("+ turystyka, rozrywka, eko", "+ tourism, leisure, organic")).relativePosition = new Vector3(218f, y + 10f);
-                    p.suwak.tooltip = p.procent.tooltip = podp + "\n" + Mod.T("Ten suwak ustawia też podatek sklepów turystycznych, rozrywkowych i ekologicznych. Sama gra nie pozwala go zmienić.", "This slider also sets the tax for tourism, leisure and organic shops. The game itself gives you no way to change it.");
+                    p.dopisek = "\n" + Mod.T("Ten suwak ustawia też podatek sklepów turystycznych, rozrywkowych i ekologicznych. Sama gra nie pozwala go zmienić.", "This slider also sets the tax for tourism, leisure and organic shops. The game itself gives you no way to change it.");
                 }
                 p.suwak.eventValueChanged += (x, v) =>
                 {

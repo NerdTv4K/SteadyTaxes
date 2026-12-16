@@ -11,10 +11,12 @@ Every tax in the game is multiplied by a hidden value, `EconomyManager.m_taxMult
 The mod keeps this value constant: 100% by default, which is what a new city starts with, or any level from 10% to 200% set with the slider in the options.
 
 - **Tax level** (`Pilnowanie` in `Mod.cs`) – every 64 simulation frames, on the simulation thread, the value is set back if the game changed it. Does nothing in the editors.
+- **Tax window** (`Okienko.cs`) – rebuilds the six cards in the game's Economy → Taxes window and adds one slider per building level. The game already stores a rate per level (`EconomyManager.m_taxRates`), its own slider just writes all of them at once. Tourism, leisure and organic commercial, which the game window never touches, follow the level 1 slider of low density commercial.
+- **Income per zone** (`Wplywy.cs`) – `EconomyExtensionBase.OnAddResource` multiplies the income of homes, shops, industry and offices by 10–200% from the options.
 - **Options** (`Ustawienia` in `Mod.cs`) – stored in the game's own settings file `NerdTVStalePodatki.cgs`.
 - **Languages** (`Tlumaczenia.cs`) – all 9 game languages, picked from the game's language setting.
 
-Tax rates, fees and expenses are not touched. No Harmony, no patches. On an error the mod stops and logs it as `[Podatki]` in `output_log.txt`.
+Tax rates change only when the player moves a slider; the game saves them with the city. Fees and expenses are not touched. No Harmony, no patches. On an error the mod stops and logs it as `[Podatki]` in `output_log.txt`.
 
 ## Repository layout
 

@@ -8,11 +8,11 @@ namespace StalePodatki
 {
     // Gra mnoży każdy podatek przez ukryty mnożnik (EconomyManager.m_taxMultiplier, 10000 = 100%). Co tydzień przesuwa go o 1%
     // w stronę celu, który maleje z kasą (1 / (1 + kasa / 10 mln)), ludnością i zyskiem – w bogatym mieście spada do 1%.
-    // Mod trzyma tam stałą wartość z opcji: domyślnie 10000, czyli tyle, ile ma nowe miasto. Stawek podatków, opłat i wydatków nie rusza.
+    // Mod trzyma tam stałą wartość z opcji: domyślnie 10000, czyli tyle, ile ma nowe miasto. Stawki podatków zmienia tylko na życzenie gracza (Okienko.cs), opłat i wydatków nie rusza.
     public sealed class Mod : IUserMod
     {
         internal const string Nazwa = "Steady Taxes";
-        internal const string Wersja = "1.0.0";
+        internal const string Wersja = "1.1.0";
         public string Name => Nazwa + " " + Wersja;
         public string Description => T("Podatki zawsze w pełnej wysokości, jak w nowym mieście – gra nie obniża ich, gdy masz dużo pieniędzy.",
                                        "Taxes always at their full amount, as in a new city – the game no longer cuts them when you have a lot of money.");
@@ -32,7 +32,12 @@ namespace StalePodatki
         }
         internal static string T(string pl, string en) { var j = Jezyk; return j == "pl" ? pl : j == "en" ? en : Tlumaczenia.Daj(en, j); }
 
-        public void OnEnabled() { Ustawienia.Przygotuj(); try { Powitanie.PokazWMenu(); } catch (Exception e) { Debug.Log("[Podatki] powitanie: " + e); } }
+        public void OnEnabled()
+        {
+#if TEST
+            TestObiekt.Start_();
+#endif
+            Ustawienia.Przygotuj(); try { Powitanie.PokazWMenu(); } catch (Exception e) { Debug.Log("[Podatki] powitanie: " + e); } }
         public void OnDisabled() { try { Powitanie.Usun(); } catch { } }
 
         public void OnSettingsUI(UIHelperBase helper)
@@ -46,13 +51,23 @@ namespace StalePodatki
                 s.Suwak(tytul, Ustawienia.MIN, Ustawienia.MAX, 5f, Ustawienia.Procent, v => (int)v + "%", v => Ustawienia.Zmien((int)v));
                 s.Opis(T("100% = tak jak w nowym mieście (domyślnie). Mniej = trudniej, więcej = łatwiej. Dotyczy wszystkich stref naraz i działa od razu, także w trakcie gry. Twoje stawki podatków zostają bez zmian.",
                          "100% = the same as in a new city (default). Lower = harder, higher = easier. Applies to all zones at once and works right away, also during play. Your tax rates stay unchanged."), false);
+                string[] strefy = { T("Domy", "Homes"), T("Sklepy", "Shops"), T("Przemysł", "Industry"), T("Biura", "Offices") };
+                s.Tekst(T("Osobne stawki dla biednych i bogatych domów oraz małych i dużych firm ustawisz w grze: Ekonomia → Podatki.",
+                          "Separate rates for poor and rich homes, and for small and big firms, are set in the game: Economy → Taxes."), true);
+                s.Grupa(T("Wpływy z każdej strefy", "Income from each zone"));
+                for (int i = 0; i < 4; i++)
+                {
+                    int nr = i;
+                    s.Suwak(strefy[i], Ustawienia.MIN, Ustawienia.MAX, 5f, Ustawienia.Strefa[i], v => (int)v + "%", v => Ustawienia.ZmienStrefe(nr, Mathf.RoundToInt(v)));
+                }
+                s.Opis(T("100% = bez zmian. To zmienia tylko ilość pieniędzy, które dostajesz, a nie stawkę podatku, więc nikt się nie skarży. Działa razem z suwakiem na górze: tam 100%, a tutaj 50% daje połowę.", "100% = unchanged. This only changes how much money you get, not the tax rate, so nobody complains. It works together with the slider at the top: 100% there and 50% here gives half."), false);
                 s.Grupa(T("Co robi ten mod", "What this mod does"));
                 s.Tekst(T("Bez moda: gra ma ukryty mnożnik podatków, którego nigdzie nie pokazuje. Im więcej masz pieniędzy i mieszkańców, tym jest niższy – w bogatym mieście spada nawet do 1%. Stawki dalej pokazują np. 12%, ale dostajesz tylko małą część pieniędzy.",
                           "Without the mod: the game has a hidden tax multiplier that it never shows you. The more money and residents you have, the lower it gets – down to 1% in a rich city. Tax rates still say e.g. 12%, but you receive only a small part of the money."));
                 s.Tekst(T("Z modem: mnożnik zostaje na poziomie ustawionym wyżej, bez względu na to, jak bogate i duże jest miasto. Działa na strefy mieszkalne, handlowe, przemysłowe i biurowe.",
                           "With the mod: the multiplier stays at the level set above, no matter how rich or big the city is. It works for residential, commercial, industrial and office zones."), true);
-                s.Opis(T("Stawki podatków, opłaty, bilety, czesne i wydatki zostają bez zmian. Małe miasto na minusie może dostawać od gry ukrytą pomoc, czyli ponad 100% – jeśli Ci jej brakuje, podnieś suwak. Moda możesz wyłączyć w każdej chwili, gra wtedy powoli wraca do swojego liczenia.",
-                         "Tax rates, service fees, tickets, tuition and expenses are not changed. A small city that is losing money can get more than 100% from the game as hidden help – if you miss it, move the slider up. You can turn the mod off at any time; the game then slowly goes back to its own calculation."), false);
+                s.Opis(T("Opłaty, bilety, czesne i wydatki zostają bez zmian. Małe miasto na minusie może dostawać od gry ukrytą pomoc, czyli ponad 100% – jeśli Ci jej brakuje, podnieś suwak. Moda możesz wyłączyć w każdej chwili, gra wtedy powoli wraca do swojego liczenia.",
+                         "Service fees, tickets, tuition and expenses are not changed. A small city that is losing money can get more than 100% from the game as hidden help – if you miss it, move the slider up. You can turn the mod off at any time; the game then slowly goes back to its own calculation."), false);
                 s.Zakoncz();
             }
             catch (Exception e)
@@ -63,11 +78,13 @@ namespace StalePodatki
         }
     }
 
-    // Ustawienie w pliku ustawień gry (mechanizm Colossal Order) – zmieniane tylko w menu Opcje.
+    // Ustawienia w pliku ustawień gry (mechanizm Colossal Order) – zmieniane tylko w menu Opcje.
     internal static class Ustawienia
     {
         internal const int MIN = 10, MAX = 200;
         const string Plik = "NerdTVStalePodatki";
+        internal static readonly int[] Strefa = { 100, 100, 100, 100 };
+        static readonly SavedInt[] zapisStrefa = new SavedInt[4];
         static SavedInt zapis;
         internal static volatile int Procent = 100;   // czytane przez wątek symulacji
 
@@ -80,6 +97,11 @@ namespace StalePodatki
                     GameSettings.AddSettingsFile(new SettingsFile { fileName = Plik });
                 zapis = new SavedInt("procent", Plik, 100, true);
                 Procent = Mathf.Clamp(zapis.value, MIN, MAX);
+                for (int i = 0; i < 4; i++)
+                {
+                    zapisStrefa[i] = new SavedInt("strefa" + i, Plik, 100, true);
+                    Strefa[i] = Mathf.Clamp(zapisStrefa[i].value, MIN, MAX);
+                }
             }
             catch (Exception e) { Debug.Log("[Podatki] ustawienia: " + e); }
         }
@@ -89,6 +111,8 @@ namespace StalePodatki
             Procent = Mathf.Clamp(procent, MIN, MAX);
             if (zapis != null) zapis.value = Procent;
         }
+
+        internal static void ZmienStrefe(int i, int v) { Strefa[i] = Mathf.Clamp(v, MIN, MAX); if (zapisStrefa[i] != null) zapisStrefa[i].value = Strefa[i]; }
     }
 
     public sealed class Pilnowanie : ThreadingExtensionBase
@@ -98,6 +122,8 @@ namespace StalePodatki
         int licznik;
         int zgloszone = -1;
         bool blad;
+
+        public override void OnUpdate(float realTimeDelta, float simulationTimeDelta) => Okienko.Odswiez();
 
         // Wątek symulacji, przed krokiem – wtedy nikt inny nie nalicza podatków.
         public override void OnBeforeSimulationFrame()

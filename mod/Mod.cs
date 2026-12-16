@@ -37,8 +37,8 @@ namespace StalePodatki
 #if TEST
             TestObiekt.Start_();
 #endif
-            Ustawienia.Przygotuj(); try { Powitanie.PokazWMenu(); } catch (Exception e) { Debug.Log("[Podatki] powitanie: " + e); } }
-        public void OnDisabled() { try { Powitanie.Usun(); } catch { } }
+            Ustawienia.Przygotuj(); CitiesHarmony.API.HarmonyHelper.DoOnHarmonyReady(() => Latki.Zastosuj()); try { Powitanie.PokazWMenu(); } catch (Exception e) { Debug.Log("[Podatki] powitanie: " + e); } }
+        public void OnDisabled() { try { Powitanie.Usun(); } catch { } if (CitiesHarmony.API.HarmonyHelper.IsHarmonyInstalled) Latki.Cofnij(); }
 
         public void OnSettingsUI(UIHelperBase helper)
         {
@@ -52,8 +52,8 @@ namespace StalePodatki
                 s.Opis(T("100% = tak jak w nowym mieście (domyślnie). Mniej = trudniej, więcej = łatwiej. Dotyczy wszystkich stref naraz i działa od razu, także w trakcie gry. Twoje stawki podatków zostają bez zmian.",
                          "100% = the same as in a new city (default). Lower = harder, higher = easier. Applies to all zones at once and works right away, also during play. Your tax rates stay unchanged."), false);
                 string[] strefy = { T("Domy", "Homes"), T("Sklepy", "Shops"), T("Przemysł", "Industry"), T("Biura", "Offices") };
-                s.Tekst(T("Osobne stawki dla biednych i bogatych domów oraz małych i dużych firm ustawisz w grze: Ekonomia → Podatki.",
-                          "Separate rates for poor and rich homes, and for small and big firms, are set in the game: Economy → Taxes."), true);
+                s.Tekst(T("Osobne podatki dla każdej dzielnicy, dla biednych i bogatych domów oraz małych i dużych firm ustawisz w grze: Ekonomia → Podatki.",
+                          "Separate taxes for every district, for poor and rich homes, and for small and big firms are set in the game: Economy → Taxes."), true);
                 s.Grupa(T("Wpływy z każdej strefy", "Income from each zone"));
                 for (int i = 0; i < 4; i++)
                 {
@@ -120,20 +120,23 @@ namespace StalePodatki
         const int CO_ILE = 64;   // gra zmienia mnożnik raz na 4096 klatek
         static readonly FieldInfo pole = typeof(EconomyManager).GetField("m_taxMultiplier", BindingFlags.Instance | BindingFlags.NonPublic);
         int licznik;
+        internal static volatile bool OznaczTeraz;
         int zgloszone = -1;
         bool blad;
 
-        public override void OnUpdate(float realTimeDelta, float simulationTimeDelta) => Okienko.Odswiez();
+        public override void OnUpdate(float realTimeDelta, float simulationTimeDelta) { Okienko.Odswiez(); Blokada.Odswiez(); }
 
         // Wątek symulacji, przed krokiem – wtedy nikt inny nie nalicza podatków.
         public override void OnBeforeSimulationFrame()
         {
-            if (blad || licznik++ % CO_ILE != 0) return;
+            if (blad || licznik++ % CO_ILE != 0 && !OznaczTeraz) return;
+            OznaczTeraz = false;
             try
             {
                 if (pole == null) throw new MissingFieldException("EconomyManager.m_taxMultiplier");
                 if ((Singleton<ToolManager>.instance.m_properties.m_mode & ItemClass.Availability.Game) == 0) return;   // edytory
                 var em = Singleton<EconomyManager>.instance;
+                Dzielnice.Oznacz();
                 int jest = (int)pole.GetValue(em);
                 int procent = Ustawienia.Procent, ma = procent * 100;
                 if (jest != ma) pole.SetValue(em, ma);

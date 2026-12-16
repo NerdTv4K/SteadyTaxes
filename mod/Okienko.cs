@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ColossalFramework.UI;
 using UnityEngine;
 
@@ -18,6 +19,7 @@ namespace StalePodatki
         const float KartaW = 528f, KartaH = 168f;
         static readonly Color32 Dobrze = new Color32(206, 248, 0, 255), ZaDuzo = new Color32(255, 96, 64, 255), Czesc = new Color32(255, 178, 40, 255), Jasny = new Color32(235, 240, 245, 255), Opis = new Color32(190, 200, 210, 255);
         static EconomyPanel panel; static Karta[] karty; static UILabel dol; static bool cicho, blad, otwarte, dolCzesc;
+        internal static UIDropDown lista; static UIButton jakMiasto; static int dzielnica; static readonly List<int> numery = new List<int>(); static string dolTekst;
 
         // Wątek okna gry, co klatkę; poza otwartą zakładką „Podatki” to jedno porównanie.
         internal static void Odswiez()
@@ -26,12 +28,18 @@ namespace StalePodatki
             try
             {
                 if (panel == null) { karty = null; panel = ToolsModifierControl.economyPanel; if (panel == null) return; }
-                if (!panel.isTaxesOpen) { otwarte = false; return; }
+                if (!panel.isTaxesOpen) { if (otwarte) { otwarte = false; PokazWybor(false); } return; }
                 if (karty == null) Zbuduj();
-                if (!otwarte) { otwarte = true; SprawdzMiasto(); foreach (var k in karty) foreach (var p in k.poziomy) p.stawka = -1; }
+                if (!otwarte) { otwarte = true; SprawdzMiasto(); PokazWybor(Dzielnice.Dziala); Wybierz(0); }
                 bool czesc = false;
                 foreach (var k in karty) { Pokaz(k); foreach (var p in k.poziomy) czesc |= p.czesc; }
-                if (czesc != dolCzesc) { dolCzesc = czesc; OpisNaDole(); }
+                dolCzesc = czesc; OpisNaDole();
+                if (jakMiasto != null)
+                {
+                    jakMiasto.isVisible = dzielnica > 0 && Dzielnice.Stawki[dzielnica] != null;
+                    // Nowy element dostaje położenie ze wzoru gry dopiero po kilku klatkach i skakał w róg okienka.
+                    Przypnij(lista, 766f); Przypnij(jakMiasto, 984f);
+                }
             }
             catch (Exception e) { blad = true; Debug.LogError("[Podatki] okienko podatków: " + e); }
         }
@@ -74,6 +82,7 @@ namespace StalePodatki
         // Czerwona: za wysoki w mieście. Pomarańczowa: tylko w dzielnicy z przepisem albo tylko dla bloków, które skarżą się wcześniej.
         static void Ocen(Karta k, Poziom p, int poziom)
         {
+            if (dzielnica > 0) { OcenDzielnice(k, p, poziom); return; }
             int prog = BezSkarg(k, poziom, 0);
             string powod = null;
             if (p.stawka <= prog)
@@ -83,17 +92,116 @@ namespace StalePodatki
                 for (int d = 0; d < ekoBloki.Length; d++)
                 {
                     if ((dm.m_districts.m_buffer[d].m_flags & District.Flags.Created) == 0) continue;
+                    if (d > 0 && Dzielnice.Dziala && Dzielnice.Wlasna(d, k.usluga, Podstrefy(k, poziom)[0], poziom) >= 0) continue;   // ma własne stawki, suwak miasta jej nie dotyczy
                     int tu = BezSkarg(k, poziom, d), ekoTu = k.rodzaj == ItemClass.SubService.ResidentialHigh && ekoBloki[d] ? 1 : 0;
                     if (p.stawka <= tu - ekoTu) continue;
                     if (tu >= prog) eko = true;
                     else if (++ile <= 3) nazwy = (nazwy == null ? "" : nazwy + ", ") + dm.GetDistrictName(d);
                 }
                 if (nazwy != null) powod = string.Format(Mod.T("Za wysoki w dzielnicy z przepisem podnoszącym podatki o 2%: {0}", "Too high in a district with the policy that raises taxes by 2%: {0}"), nazwy + (ile > 3 ? ", …" : ""));
-                if (eko) powod = (powod == null ? "" : powod + "\n") + Mod.T("Za wysoki dla bloków ekologicznych i zwartej zabudowy. Skarżą się o 1% wcześniej niż zwykłe bloki.", "Too high for self-sufficient and wall-to-wall buildings. They complain 1% earlier than normal high-density homes.");
+                if (eko) powod = (powod == null ? "" : powod + "\n") + Eko();
             }
             p.czesc = powod != null;
             p.procent.textColor = p.stawka > prog ? ZaDuzo : p.czesc ? Czesc : Dobrze;
             p.suwak.tooltip = p.procent.tooltip = (powod == null ? "" : powod + "\n") + string.Format(Mod.T("Od {0}% budynki tego poziomu skarżą się na podatki", "From {0}% buildings of this level complain about taxes"), prog + 1) + p.dopisek;
+        }
+
+        static string Eko() => Mod.T("Za wysoki dla bloków ekologicznych i zwartej zabudowy. Skarżą się o 1% wcześniej niż zwykłe bloki.", "Too high for self-sufficient and wall-to-wall buildings. They complain 1% earlier than normal high-density homes.");
+
+        // Stawki wybranej dzielnicy pokazujemy razem z przepisem, jeśli jakiś jeszcze działa, więc próg jest bez niego.
+        static void OcenDzielnice(Karta k, Poziom p, int poziom)
+        {
+            int prog = BezSkarg(k, poziom, dzielnica) + Przepis(k, dzielnica);
+            p.czesc = p.stawka == prog && k.rodzaj == ItemClass.SubService.ResidentialHigh && ekoBloki[dzielnica];
+            p.procent.textColor = p.stawka > prog ? ZaDuzo : p.czesc ? Czesc : Dobrze;
+            p.suwak.tooltip = p.procent.tooltip = (p.czesc ? Eko() + "\n" : "") + string.Format(Mod.T("Od {0}% budynki tego poziomu skarżą się na podatki", "From {0}% buildings of this level complain about taxes"), prog + 1) + p.dopisek;
+        }
+
+        // Rodzaje budynków, które ustawia jedna karta okienka – tak samo jak EconomyPanel.SetTaxRate, plus sklepy wyspecjalizowane.
+        static ItemClass.SubService[] Podstrefy(Karta k, int poziom)
+        {
+            if (k.strefa == 2) return przemysl;
+            if (k.strefa == 3) return biura;
+            if (k.rodzaj == ItemClass.SubService.ResidentialLow) return domkiNiskie;
+            if (k.rodzaj == ItemClass.SubService.ResidentialHigh) return bloki;
+            return k.rodzaj == ItemClass.SubService.CommercialHigh ? sklepyWysokie : poziom == 0 ? sklepyNiskie1 : sklepyNiskie;
+        }
+        static readonly ItemClass.SubService[]
+            domkiNiskie = { ItemClass.SubService.ResidentialLow, ItemClass.SubService.ResidentialLowEco },
+            bloki = { ItemClass.SubService.ResidentialHigh, ItemClass.SubService.ResidentialHighEco, ItemClass.SubService.ResidentialWallToWall },
+            sklepyNiskie = { ItemClass.SubService.CommercialLow },
+            sklepyNiskie1 = { ItemClass.SubService.CommercialLow, ItemClass.SubService.CommercialTourist, ItemClass.SubService.CommercialLeisure, ItemClass.SubService.CommercialEco },
+            sklepyWysokie = { ItemClass.SubService.CommercialHigh, ItemClass.SubService.CommercialWallToWall },
+            przemysl = { ItemClass.SubService.IndustrialGeneric, ItemClass.SubService.IndustrialForestry, ItemClass.SubService.IndustrialFarming, ItemClass.SubService.IndustrialOil, ItemClass.SubService.IndustrialOre },
+            biura = { ItemClass.SubService.OfficeGeneric, ItemClass.SubService.OfficeHightech, ItemClass.SubService.OfficeWallToWall, ItemClass.SubService.OfficeFinancial };
+
+        static int Stawka(Karta k, int poziom)
+        {
+            int s = (int)panel.GetTaxRate(k.usluga, k.rodzaj, (ItemClass.Level)poziom);
+            if (dzielnica == 0) return s;
+            int w = Dzielnice.Wlasna(dzielnica, k.usluga, Podstrefy(k, poziom)[0], poziom);
+            return w >= 0 ? w : Mathf.Clamp(s + Przepis(k, dzielnica), 0, 100);
+        }
+
+        // Suwak ruszony przez gracza: w całym mieście albo tylko w wybranej dzielnicy.
+        static void Zmien(Karta k, int poziom, float v)
+        {
+            if (dzielnica == 0)
+            {
+                panel.SetTaxRate(k.usluga, k.rodzaj, (ItemClass.Level)poziom, v);
+                if (poziom == 0 && k.rodzaj == ItemClass.SubService.CommercialLow) Specjalne((int)v);
+                return;
+            }
+            foreach (var p in Podstrefy(k, poziom)) Dzielnice.Ustaw(dzielnica, k.usluga, p, poziom, (int)v);
+            Pilnowanie.OznaczTeraz = true;
+        }
+
+        sealed class WgNazwy : IComparer<int>
+        {
+            public int Compare(int a, int b) { var dm = ColossalFramework.Singleton<DistrictManager>.instance; return string.Compare(dm.GetDistrictName(a), dm.GetDistrictName(b), StringComparison.CurrentCultureIgnoreCase); }
+        }
+
+        static string Krotko(string n) { n = (n ?? "").Trim(); return n.Length > 24 ? n.Substring(0, 23).TrimEnd() + "…" : n; }
+        static void Przypnij(UIComponent c, float x) { var ma = new Vector3(x, 50f); if ((c.relativePosition - ma).sqrMagnitude > 1f) c.relativePosition = ma; }
+
+        static void PokazWybor(bool tak) { if (lista != null) { lista.isVisible = tak; if (!tak) jakMiasto.isVisible = false; } }
+
+        static void Wybierz(int d)
+        {
+            dzielnica = d;
+            var dm = ColossalFramework.Singleton<DistrictManager>.instance;
+            numery.Clear(); numery.Add(0);
+            for (int i = 1; i < dm.m_districts.m_buffer.Length; i++) if ((dm.m_districts.m_buffer[i].m_flags & District.Flags.Created) != 0) numery.Add(i);
+            if (numery.Count > 2) numery.Sort(1, numery.Count - 1, new WgNazwy());
+            if (lista != null)
+            {
+                var nazwy = new string[numery.Count];
+                for (int i = 0; i < nazwy.Length; i++) nazwy[i] = i == 0 ? Mod.T("Całe miasto", "Whole city") : Krotko(dm.GetDistrictName(numery[i])) + (Dzielnice.Stawki[numery[i]] != null ? " *" : "");
+                cicho = true; lista.items = nazwy; lista.selectedIndex = Mathf.Max(0, numery.IndexOf(d)); cicho = false;
+            }
+            foreach (var k in karty) foreach (var p in k.poziomy) p.stawka = -1;
+        }
+
+        static void ZbudujWybor()
+        {
+            if (lista != null) return;
+            var wzor = (UIPanel)panel.component.AttachUIComponent(UITemplateManager.GetAsGameObject("OptionsDropdownTemplate"));
+            lista = wzor.Find<UIDropDown>("Dropdown");
+            panel.component.AttachUIComponent(lista.gameObject);
+            UnityEngine.Object.Destroy(wzor.gameObject);
+            lista.name = "NerdTVDzielnica";
+            lista.textScale = .8f; lista.itemHeight = 24; lista.listHeight = 480;
+            Ustaw(lista, 766f, 50f, 212f, 30f);
+            lista.textFieldPadding = new RectOffset(10, 24, 9, 0); lista.itemPadding = new RectOffset(10, 4, 4, 0);
+            lista.tooltip = Mod.T("Wybierz dzielnicę, żeby dać jej własne podatki. Gwiazdka: dzielnica ma już własne stawki.", "Pick a district to give it its own taxes. Asterisk: the district already has its own rates.");
+            lista.eventSelectedIndexChanged += (x, i) => { if (!cicho && i >= 0 && i < numery.Count) Wybierz(numery[i]); };
+            jakMiasto = panel.component.AddUIComponent<UIButton>();
+            jakMiasto.normalBgSprite = "ButtonMenu"; jakMiasto.hoveredBgSprite = "ButtonMenuHovered"; jakMiasto.pressedBgSprite = "ButtonMenuPressed";
+            jakMiasto.textScale = .72f; jakMiasto.textPadding = new RectOffset(4, 4, 5, 0); jakMiasto.wordWrap = true; jakMiasto.textHorizontalAlignment = UIHorizontalAlignment.Center; jakMiasto.textVerticalAlignment = UIVerticalAlignment.Middle;
+            jakMiasto.text = Mod.T("Jak w mieście", "Same as city");
+            jakMiasto.tooltip = Mod.T("Usuwa własne stawki tej dzielnicy. Znowu płaci tyle, co całe miasto.", "Removes this district's own rates. It pays the same as the whole city again.");
+            Ustaw(jakMiasto, 984f, 50f, 146f, 30f);
+            jakMiasto.eventClick += (x, e) => { int d = dzielnica; if (d > 0) { Dzielnice.Stawki[d] = null; Pilnowanie.OznaczTeraz = true; Wybierz(d); } };
         }
 
         static void Pokaz(Karta k)
@@ -102,7 +210,7 @@ namespace StalePodatki
             for (int i = 0; i < k.poziomy.Length; i++)
             {
                 var p = k.poziomy[i];
-                int s = (int)panel.GetTaxRate(k.usluga, k.rodzaj, (ItemClass.Level)i);
+                int s = Stawka(k, i);
                 min = Mathf.Min(min, s); max = Mathf.Max(max, s);
                 if (s == p.stawka) continue;
                 p.stawka = s;
@@ -111,7 +219,7 @@ namespace StalePodatki
                 Ocen(k, p, i);
             }
             string n = min == max ? min.ToString() : min + "–" + max;
-            if (n != k.napis) { k.napis = n; k.procent.text = n; }
+            if (n != k.napis) { k.napis = n; k.procent.text = n; cicho = true; k.glowny.value = k.poziomy[0].stawka; cicho = false; }
         }
 
         static void Zbuduj()
@@ -126,14 +234,19 @@ namespace StalePodatki
             float lewo = (pole.width - 2f * KartaW - 18f) / 2f;
             var nowe = new Karta[6];
             for (int i = 0; i < 6; i++) nowe[i] = Przebuduj(karty_[i], lewo);
-            dol = Napis(pole, .72f, Opis, ""); dolCzesc = false; OpisNaDole();
+            dol = Napis(pole, .72f, Opis, ""); dolTekst = null; dolCzesc = false; OpisNaDole();
             karty = nowe;
+            if (Dzielnice.Dziala) ZbudujWybor();
         }
 
         static void OpisNaDole()
         {
-            dol.text = dolCzesc ? Mod.T("Pomarańczowa liczba: podatek za wysoki tylko dla części budynków. Najedź na nią myszą, a zobaczysz dlaczego.", "Orange number: the tax is too high for some buildings only. Point at it with the mouse to see why.")
+            string n = dolCzesc ? Mod.T("Pomarańczowa liczba: podatek za wysoki tylko dla części budynków. Najedź na nią myszą, a zobaczysz dlaczego.", "Orange number: the tax is too high for some buildings only. Point at it with the mouse to see why.")
+                : dzielnica > 0 ? string.Format(Dzielnice.Stawki[dzielnica] == null ? Mod.T("{0}: płaci tyle, co całe miasto. Rusz suwak, a dostanie własny podatek.", "{0}: pays the same as the whole city. Move a slider to give it its own tax.")
+                    : Mod.T("{0}: ma własne podatki. Suwaki całego miasta już ich nie zmieniają.", "{0}: has its own taxes. The whole-city sliders no longer change them."), ColossalFramework.Singleton<DistrictManager>.instance.GetDistrictName(dzielnica).Trim())
                 : Mod.T("Suwak pod zdjęciem ustawia wszystkie poziomy naraz. Czerwona liczba: podatek za wysoki, budynki będą się skarżyć.", "The slider under the picture sets all levels at once. Red number: the tax is too high and buildings will complain.");
+            if (n == dolTekst) return;
+            dolTekst = dol.text = n;
             dol.textColor = dolCzesc ? Czesc : Opis;
             dol.relativePosition = new Vector3((dol.parent.width - dol.width) / 2f, 534f);
         }
@@ -195,17 +308,23 @@ namespace StalePodatki
                 p.suwak.eventValueChanged += (x, v) =>
                 {
                     if (cicho) return;
-                    panel.SetTaxRate(k.usluga, k.rodzaj, (ItemClass.Level)poziom, v);
-                    if (poziom == 0 && specjalne) Specjalne((int)v);
-                    if (poziom == 0) k.gra.Init(k.usluga, k.rodzaj);   // suwak gry pokazuje poziom 1
+                    Zmien(k, poziom, v);
                     k.napis = null;
                 };
                 k.poziomy[i] = p;
             }
-            // Na końcu, żeby kopie suwaków powstały z nietkniętego wzoru gry.
-            Ustaw(k.glowny, 12f, 124f, 132f, 18f);
-            Ustaw(k.procent, 150f, 125f, 52f, 15f);
-            k.glowny.eventValueChanged += (x, v) => { k.napis = null; if (specjalne) Specjalne((int)v); };   // gra wpisuje tu jedną liczbę, my dajemy zakres
+            // Suwak gry zmienia zawsze całe miasto, więc na jego miejscu stoi nasza kopia, a oryginał jest ukryty.
+            var glowny = Kopia(c, k.glowny); var procent = Kopia(c, k.procent);
+            k.glowny.isVisible = false; k.procent.isVisible = false;
+            k.glowny = glowny; k.procent = procent; glowny.scrollWheelAmount = 1f;
+            Ustaw(glowny, 12f, 124f, 132f, 18f);
+            Ustaw(procent, 150f, 125f, 52f, 15f);
+            glowny.eventValueChanged += (x, v) =>
+            {
+                if (cicho) return;
+                for (int i = 0; i < ile; i++) Zmien(k, i, v);
+                k.napis = null;
+            };
             return k;
         }
 

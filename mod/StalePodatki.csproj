@@ -6,10 +6,11 @@
     <LangVersion>9.0</LangVersion>
     <Nullable>disable</Nullable>
     <Deterministic>true</Deterministic>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <ModFolder>$(MSBuildThisFileDirectory)..\wydanie</ModFolder>
     <DefineConstants Condition="'$(Test)' == '1'">$(DefineConstants);TEST</DefineConstants>
+    <DefineConstants Condition="'$(Diag)' == '1'">$(DefineConstants);DIAG</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />

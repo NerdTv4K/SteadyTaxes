@@ -81,6 +81,31 @@ namespace StalePodatki
             dzielnicaPrzemyslu = d < ILE && Stawki[d] != null ? d : 0;
         }
         internal static void PrzemyslPostfix() { dzielnicaPrzemyslu = 0; }
+        // Budynek zabytkowy rośnie, ale zostaje przy starym modelu. Gra brała mu stawkę z poziomu MODELU (np. 1), a cierpliwość z poziomu BUDYNKU (np. 5),
+        // więc podniesienie podatku biednym wyganiało bogatych. Podatek i tak płaci według poziomu budynku – skargi liczymy tak samo. Wiele wątków: sam odczyt.
+        public static int StawkaBudynku(EconomyManager em, ItemClass klasa, DistrictPolicies.Taxation przepisy, ref Building b) =>
+            em.GetTaxRate(klasa.m_service, klasa.m_subService, (ItemClass.Level)b.m_level, przepisy);
+
+        internal static IEnumerable<CodeInstruction> PoziomTranspiler(IEnumerable<CodeInstruction> kod)
+        {
+            var zPrzepisami = AccessTools.Method(typeof(EconomyManager), "GetTaxRate", new[] { typeof(ItemClass), typeof(DistrictPolicies.Taxation) });
+            var bez = AccessTools.Method(typeof(EconomyManager), "GetTaxRate", new[] { typeof(ItemClass) });
+            var nasza = AccessTools.Method(typeof(Dzielnice), nameof(StawkaBudynku));
+            int n = 0;
+            foreach (var k in kod)
+            {
+                bool a = k.operand as System.Reflection.MethodInfo == zPrzepisami, c = k.operand as System.Reflection.MethodInfo == bez;
+                if (!a && !c) { yield return k; continue; }
+                n++;
+                var pierwsza = new CodeInstruction(c ? System.Reflection.Emit.OpCodes.Ldc_I4_0 : System.Reflection.Emit.OpCodes.Ldarg_2);
+                pierwsza.labels.AddRange(k.labels); pierwsza.blocks.AddRange(k.blocks);
+                yield return pierwsza;
+                if (c) yield return new CodeInstruction(System.Reflection.Emit.OpCodes.Ldarg_2);   // SimulationStepActive(this, numer, ref budynek, ref klatka)
+                yield return new CodeInstruction(System.Reflection.Emit.OpCodes.Call, nasza);
+            }
+            if (n != 1) Debug.LogWarning("[Podatki] poziom budynku: miejsc w kodzie gry " + n + " zamiast 1");
+        }
+
         internal static void UsunietoPostfix(byte district) { if (district < ILE) Stawki[district] = null; }
     }
 
@@ -101,6 +126,13 @@ namespace StalePodatki
                     h.Patch(AccessTools.DeclaredMethod(ai, "SimulationStepActive"), prefix: new HarmonyMethod(t, nameof(Dzielnice.PrzemyslPrefix)), postfix: new HarmonyMethod(t, nameof(Dzielnice.PrzemyslPostfix)));
                 h.Patch(AccessTools.Method(typeof(DistrictManager), "ReleaseDistrictImplementation"), postfix: new HarmonyMethod(t, nameof(Dzielnice.UsunietoPostfix)));
                 Dzielnice.Dziala = true;
+                foreach (var ai in new[] { typeof(ResidentialBuildingAI), typeof(OfficeBuildingAI), typeof(IndustrialBuildingAI), typeof(IndustrialExtractorAI) })
+                    try { h.Patch(AccessTools.DeclaredMethod(ai, "SimulationStepActive"), transpiler: new HarmonyMethod(t, nameof(Dzielnice.PoziomTranspiler))); }
+                    catch (Exception e) { Debug.LogError("[Podatki] poziom budynku w " + ai.Name + ": " + e); }
+#if DIAG
+                try { h.Patch(AccessTools.DeclaredMethod(typeof(ResidentAI), "StartTransfer"), prefix: new HarmonyMethod(typeof(Wyprowadzki), nameof(Wyprowadzki.Przed))); }
+                catch (Exception e) { Debug.LogError("[Podatki] licznik wyprowadzek: " + e); }
+#endif
                 Debug.Log("[Podatki] podatki dzielnic: gotowe");
             }
             catch (Exception e) { Debug.LogError("[Podatki] podatki dzielnic nie działają, reszta moda tak: " + e); Cofnij(); }
@@ -158,7 +190,7 @@ namespace StalePodatki
 
     public sealed class Wyjscie : LoadingExtensionBase
     {
-        public override void OnLevelUnloading() => Dzielnice.Wyczysc();
+        public override void OnLevelUnloading() { Dzielnice.Wyczysc(); Zawieszone.Wyczysc(); }
     }
 
     // Przepisy „podnieś/obniż podatki o 2%” są zbędne, gdy każda dzielnica ma własne suwaki: szare i nie do włączenia. Włączony można tylko wyłączyć.

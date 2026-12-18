@@ -12,7 +12,7 @@ namespace StalePodatki
     public sealed class Mod : IUserMod
     {
         internal const string Nazwa = "Steady Taxes";
-        internal const string Wersja = "1.1.0";
+        internal const string Wersja = "1.1.1";
         public string Name => Nazwa + " " + Wersja;
         public string Description => T("Podatki zawsze w pełnej wysokości, jak w nowym mieście – gra nie obniża ich, gdy masz dużo pieniędzy.",
                                        "Taxes always at their full amount, as in a new city – the game no longer cuts them when you have a lot of money.");
@@ -129,6 +129,10 @@ namespace StalePodatki
         // Wątek symulacji, przed krokiem – wtedy nikt inny nie nalicza podatków.
         public override void OnBeforeSimulationFrame()
         {
+            if (!blad && licznik % 4096 == 2048) Zawieszone.Sprzataj();   // ~1 min gry przy ×1
+#if DIAG
+            if (!blad && licznik % 4096 == 3072) Wyprowadzki.Loguj();
+#endif
             if (blad || licznik++ % CO_ILE != 0 && !OznaczTeraz) return;
             OznaczTeraz = false;
             try

@@ -12,7 +12,7 @@ namespace StalePodatki
     public sealed class Mod : IUserMod
     {
         internal const string Nazwa = "Steady Taxes";
-        internal const string Wersja = "1.1.1";
+        internal const string Wersja = "1.1.2";
         public string Name => Nazwa + " " + Wersja;
         public string Description => T("Podatki zawsze w pełnej wysokości, jak w nowym mieście – gra nie obniża ich, gdy masz dużo pieniędzy.",
                                        "Taxes always at their full amount, as in a new city – the game no longer cuts them when you have a lot of money.");
